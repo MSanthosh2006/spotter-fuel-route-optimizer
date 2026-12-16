@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Spotter Fuel Route Optimizer</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; }
+    #header { padding: 10px 16px; background: #111827; color: #fff; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; }
+    #header form { display: flex; gap: 8px; align-items: center; }
+    #header input { padding: 6px 10px; border-radius: 4px; border: 1px solid #374151; font-size: 14px; }
+    #header button { padding: 6px 14px; border-radius: 4px; border: none; background: #2563eb; color: #fff; font-weight: bold; cursor: pointer; }
+    #map { height: calc(100vh - 56px); width: 100%; }
+    .err { padding: 24px; color: #b91c1c; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <form method="get" action="/api/route/map/">
+      <input type="text" name="start" value="{{ start }}" placeholder="Start (e.g. Austin, TX)" required />
+      <span>&rarr;</span>
+      <input type="text" name="end" value="{{ end }}" placeholder="Finish (e.g. Chicago, IL)" required />
+      <button type="submit">Optimize Route</button>
+    </form>
+    {% if route and optimization %}
+    <div>
+      Distance: <strong>{{ route.total_miles }} mi</strong> |
+      Stops: <strong>{{ optimization.total_stops }}</strong> |
+      Total Fuel: <strong>${{ optimization.total_fuel_cost_usd }}</strong> ({{ optimization.total_gallons }} gal)
+    </div>
+    {% endif %}
+  </div>
+  {% if error %}
+    <div class="err">Error: {{ error }}</div>
+  {% else %}
+    <div id="map"></div>
+    {{ route.points|json_script:"route-points" }}
+    {{ optimization.fuel_stops|json_script:"fuel-stops" }}
+    <script>
+      const points = JSON.parse(document.getElementById("route-points").textContent);
+      const stops = JSON.parse(document.getElementById("fuel-stops").textContent);
+      const map = L.map("map");
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Tiles &copy; Esri"
+      }).addTo(map);
+
+      const polyline = L.polyline(points, { color: "#2563eb", weight: 5 }).addTo(map);
+      map.fitBounds(polyline.getBounds(), { padding: [30, 30] });
+
+      L.marker(points[0]).addTo(map).bindPopup("<b>Start:</b> {{ start }}");
+      L.marker(points[points.length - 1]).addTo(map).bindPopup("<b>Finish:</b> {{ end }}");
+
+      stops.forEach((s, i) => {
+        L.circleMarker([s.latitude, s.longitude], {
+          radius: 8, color: "#15803d", fillColor: "#22c55e", fillOpacity: 0.95
+        }).addTo(map).bindPopup(
+          `<b>Stop #${i + 1}: ${s.name}</b><br>${s.city}, ${s.state} (Mile ${s.mile_marker})<br>` +
+          `Price: $${s.retail_price_per_gal}/gal<br>Bought: ${s.gallons_purchased} gal ($${s.cost_usd})`
+        );
+      });
+    </script>
+  {% endif %}
+</body>
+</html>
